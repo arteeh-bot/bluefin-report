@@ -633,17 +633,17 @@ func TestBuildRedactsBluetoothAudioNames(t *testing.T) {
 	s := snapshot.Snapshot{System: snapshot.Report{Metrics: []snapshot.Metric{
 		metric("io.systemd.Basic.Hostname", "", "orca-desk"),
 	}}}
-	log := "bluez_card.02_00_5E_10_20_30 failed to connect bluez_output.02_00_5e_10_20_30.1"
+	log := "bluez_card.02_00_5E_10_20_30 failed to connect bluez_output.02_00_5e_10_20_30.1 bluez_input_internal.02_00_5E_10_20_30.0"
 	log += "\nbluez_card.02_00 02_00_5E_10_20_30 bluez_output.02_00_5E_10_20_30_40"
 	p, err := Build(s, Options{Extras: map[string]string{"bootErrors": log}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[mac] failed to connect [mac].1\nbluez_card.02_00 02_00_5E_10_20_30 bluez_output.02_00_5E_10_20_30_40"
+	want := "[mac] failed to connect [mac].1 [mac].0\nbluez_card.02_00 02_00_5E_10_20_30 bluez_output.02_00_5E_10_20_30_40"
 	if got := p.Extras["bootErrors"]; got != want {
 		t.Errorf("bootErrors = %q, want %q", got, want)
 	}
-	if p.Removed["MAC address"] != 2 {
-		t.Errorf("Removed = %v, want MAC address: 2", p.Removed)
+	if p.Removed["MAC address"] != 3 {
+		t.Errorf("Removed = %v, want MAC address: 3", p.Removed)
 	}
 }
