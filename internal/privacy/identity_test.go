@@ -106,3 +106,25 @@ func TestBuildScrubsNestedIdentityWithoutChangingNumbersOrSnapshot(t *testing.T)
 		t.Fatalf("untouched metric encoding changed: %s", got)
 	}
 }
+
+// systemd writes "-" in a path as \x2d, whose digits touch the name that follows.
+func TestScrubKeepsSystemdEscapeBeforeIdentity(t *testing.T) {
+	r := redactor{removed: map[string]int{}}
+	r.literal("username", "dana")
+	for _, tc := range [][2]string{
+		{`mnt-backup\x2ddana.mount`, `mnt-backup\x2d[username].mount`},
+		{`mnt-my\x20dana\x2ddana.mount`, `mnt-my\x20[username]\x2d[username].mount`},
+		{`mnt-nas\x2d198.51.100.42.mount`, `mnt-nas\x2d[ipv4].mount`},
+		{`mnt-nas\x2d02:00:5e:10:20:30.mount`, `mnt-nas\x2d[mac].mount`},
+		{`foo\x2denx02005e102030.service`, `foo\x2d[mac].service`},
+		{`mnt-backup\x2ddanas.mount`, `mnt-backup\x2ddanas.mount`},
+		{`dev-pci\x2d0000:01:00.0\x2dnvme.device`, `dev-pci\x2d0000:01:00.0\x2dnvme.device`},
+	} {
+		if got := r.text(tc[0]); got != tc[1] {
+			t.Errorf("text(%q) = %q, want %q", tc[0], got, tc[1])
+		}
+	}
+	if r.removed["username"] != 3 || r.removed["IPv4 address"] != 1 || r.removed["MAC address"] != 2 {
+		t.Errorf("removed = %v, want 3 usernames, 1 IPv4 address and 2 MAC addresses", r.removed)
+	}
+}

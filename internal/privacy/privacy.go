@@ -81,7 +81,8 @@ var (
 	// Besides the colon form: systemd predictable USB/MAC interface names
 	// (enx02005e102030, wlx..., wwx...) and BlueZ object paths (dev_02_00_5E_10_20_30).
 	// PipeWire audio names use the same underscore form after bluez_card. or bluez_output.
-	reMAC = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|(?:en|wl|ww)x[0-9a-f]{12}|dev(?:_[0-9a-f]{2}){6}|bluez_[a-z_]+\.[0-9a-f]{2}(?:_[0-9a-f]{2}){5})\b`)
+	// A systemd escape also starts a match; see reEscape.
+	reMAC = regexp.MustCompile(`(?:\\x[0-9a-f]{2}|\b)(?i:[0-9a-f]{2}(?::[0-9a-f]{2}){5}|(?:en|wl|ww)x[0-9a-f]{12}|dev(?:_[0-9a-f]{2}){6}|bluez_[a-z_]+\.[0-9a-f]{2}(?:_[0-9a-f]{2}){5})\b`)
 	// udev by-id links embed disk and serial device serial numbers and WWNs in both
 	// paths (/dev/disk/by-id/..., /dev/serial/by-id/...) and systemd device unit
 	// names (dev-disk-by\x2did-....device).
@@ -93,6 +94,9 @@ var (
 	// ('Dana's Flat'), and NetworkManager does not escape it.
 	reQuoted = regexp.MustCompile(`'[^\n]*'`)
 	reUnit   = regexp.MustCompile(`\.(service|socket|target|mount|automount|swap|timer|path|slice|scope|device)$`)
+	// systemd escapes characters in unit names as \xNN ("-" is \x2d). The digits are word
+	// characters, so an identity written right after one has no word boundary before it.
+	reEscape = regexp.MustCompile(`^\\x[0-9a-f]{2}`)
 )
 
 var hostname = os.Hostname
@@ -226,13 +230,13 @@ type redactor struct {
 
 // literal scrubs an exact word (hostname, username), including the form systemd uses
 // in unit names, where "-" is escaped as `\x2d`. Word boundaries keep short known
-// identities from replacing fragments of diagnostic words.
+// identities from replacing fragments of diagnostic words; an escape also starts a word.
 func (r *redactor) literal(rule, v string) {
 	if strings.TrimSpace(v) == "" {
 		return
 	}
 	for _, form := range slices.Compact([]string{v, strings.ReplaceAll(v, "-", `\x2d`)}) {
-		r.literals = append(r.literals, regexp.MustCompile(`\b`+regexp.QuoteMeta(form)+`\b`))
+		r.literals = append(r.literals, regexp.MustCompile(`(?:\\x[0-9a-f]{2}|\b)`+regexp.QuoteMeta(form)+`\b`))
 		r.names = append(r.names, rule)
 	}
 }
@@ -343,7 +347,10 @@ func (r *redactor) scrub(s string, emails bool) string {
 	s = r.replace(reMAC, s, "MAC address", "[mac]") // before IPv6: a MAC also parses as hex groups
 	s = r.addresses(s)
 	for i, re := range r.literals {
-		s = r.replace(re, s, r.names[i], "["+r.names[i]+"]")
+		s = re.ReplaceAllStringFunc(s, func(tok string) string {
+			r.removed[r.names[i]]++
+			return reEscape.FindString(tok) + "[" + r.names[i] + "]"
+		})
 	}
 	return s
 }
@@ -399,6 +406,11 @@ func (r *redactor) addresses(s string) string {
 		}
 		start, end := offset+match[0], offset+match[1]
 		offset = end
+		escaped := -1 // where the text after a systemd escape starts
+		if start >= 2 && reEscape.MatchString(s[start-2:end]) {
+			start += 2
+			escaped = start
+		}
 		for start < end {
 			candidate, ip := parseAddress(s[start:end])
 			if ip != nil {
@@ -408,7 +420,7 @@ func (r *redactor) addresses(s string) string {
 				// Check around the parsed address so separators like "ip:" still count.
 				before, _ := utf8.DecodeLastRuneInString(s[:at])
 				after, _ := utf8.DecodeRuneInString(s[at+len(candidate):])
-				if !ipWord(before) && !ipWord(after) {
+				if (at == escaped || !ipWord(before)) && !ipWord(after) {
 					replacement, rule := "[ipv6]", "IPv6 address"
 					if ip.To4() != nil {
 						replacement, rule = "[ipv4]", "IPv4 address"
@@ -459,10 +471,11 @@ func ipWord(r rune) bool {
 	return unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.Pc) || r == '\u200c' || r == '\u200d'
 }
 
+// replace rewrites each match to with, keeping a systemd escape the match starts with.
 func (r *redactor) replace(re *regexp.Regexp, s, rule, with string) string {
-	return re.ReplaceAllStringFunc(s, func(string) string {
+	return re.ReplaceAllStringFunc(s, func(tok string) string {
 		r.removed[rule]++
-		return with
+		return reEscape.FindString(tok) + with
 	})
 }
 
