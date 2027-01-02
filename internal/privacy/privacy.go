@@ -98,9 +98,9 @@ var (
 	// systemd escapes characters in unit names as \xNN ("-" is \x2d). The digits are word
 	// characters, so an identity written right after one has no word boundary before it.
 	reEscape = regexp.MustCompile(`^\\x[0-9a-f]{2}`)
-	// CSI sequences (color, cursor movement, erase line) can hide a word boundary
-	// or split a name. Match parameter bytes, intermediate bytes and the final byte.
-	reCSI = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+	// CSI commands and charset selection (such as "\x1b(B" in a color reset)
+	// can hide a word boundary or split a name.
+	reTerminalEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|[ -/]+[0-~])`)
 )
 
 var hostname = os.Hostname
@@ -336,7 +336,7 @@ func journalText(v []any) (string, bool) {
 		}
 		b = append(b, byte(c))
 	}
-	return reCSI.ReplaceAllString(string(b), ""), len(b) > 0
+	return reTerminalEscape.ReplaceAllString(string(b), ""), len(b) > 0
 }
 
 // reVirtualIf matches VPN/container/bridge interface names, which reveal network setup.

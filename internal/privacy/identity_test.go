@@ -145,7 +145,7 @@ func TestReportScrubsJournalByteArrays(t *testing.T) {
 	const numbers = `{"sizes":[256,1.5,-1],"empty":[]}`
 	got := r.report(snapshot.Report{Metrics: []snapshot.Metric{
 		{Name: "io.systemd.Journal.HighPriorityMessage", Value: entry("\x1b[31mda\x1b[38:5:42mna\x1b[0m logged in from 198.51.100.42")},
-		{Name: "io.systemd.Journal.HighPriorityMessage", Value: entry("\x1b[2Kdana on ce\x1b[1Ddar")},
+		{Name: "io.systemd.Journal.HighPriorityMessage", Value: entry("\x1b[2K\x1b(B\x1b[mdana on ce\x1b(B\x1b[m\x1b[1Ddar")},
 		{Name: "io.systemd.Journal.HighPriorityMessage", Value: diagnostic},
 		{Name: "io.systemd.Example.Numbers", Value: json.RawMessage(numbers)},
 	}}, nil).Metrics
